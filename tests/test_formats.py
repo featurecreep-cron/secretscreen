@@ -9,7 +9,8 @@ from pathlib import Path
 import pytest
 
 import secretscreen
-from secretscreen._formats import _NEVER, RULES, FormatRule, matches_known_format
+from secretscreen import _formats
+from secretscreen._formats import RULES, FormatRule, matches_known_format
 
 _SRC = str(Path(secretscreen.__file__).parent.parent)
 
@@ -77,7 +78,7 @@ class TestFormatDetection:
         that keeps that from being a silent detection gap, on every Python
         version CI runs.
         """
-        dead = [rule.id for rule in RULES if rule.regex is _NEVER]
+        dead = [rule.id for rule in RULES if rule.regex is _formats._NEVER]
         assert dead == []
 
     def test_no_rule_warns_when_compiled(self) -> None:
@@ -92,7 +93,7 @@ class TestFormatDetection:
         rule = FormatRule(
             id="broken", description="", pattern="(unclosed", flags=0, keywords=(), entropy=None, secret_group=0
         )
-        assert rule.regex is _NEVER
+        assert rule.regex is _formats._NEVER
         assert rule.regex.search("(unclosed anything at all") is None
 
     def test_flags_reach_the_compiled_pattern(self) -> None:
