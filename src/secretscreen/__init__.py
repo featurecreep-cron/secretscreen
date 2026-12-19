@@ -19,8 +19,7 @@ Two modes:
 audit_pair() and audit_dict() return structured findings without mutating values.
 """
 
-from importlib.metadata import PackageNotFoundError
-from importlib.metadata import version as _metadata_version
+from typing import TYPE_CHECKING
 
 from secretscreen._core import (
     Finding,
@@ -44,7 +43,25 @@ __all__ = [
 # hardcoded literal here would be a second source of truth and would drift the
 # moment a release is cut — `--version` would then report a version that is not
 # the one the user installed.
-try:
-    __version__ = _metadata_version("secretscreen")
-except PackageNotFoundError:  # running from a source tree without an install
-    __version__ = "0.0.0+dev"
+#
+# Looked up on first access, not at import: importing importlib.metadata costs
+# about as much as the rest of this package put together, and a caller that
+# redacts in a short-lived process pays it every time for a value only
+# `--version` reads.
+__version__: str
+
+if not TYPE_CHECKING:  # a module __getattr__ would make every misspelt attribute type-check
+
+    def __getattr__(name: str) -> str:
+        if name != "__version__":
+            raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+        from importlib.metadata import PackageNotFoundError
+        from importlib.metadata import version as _metadata_version
+
+        try:
+            resolved = _metadata_version("secretscreen")
+        except PackageNotFoundError:  # running from a source tree without an install
+            resolved = "0.0.0+dev"
+        globals()["__version__"] = resolved
+        return resolved

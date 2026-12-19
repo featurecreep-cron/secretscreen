@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from secretscreen import __version__, _config
+from secretscreen import _config
 from secretscreen._config import Config, ConfigError
 from secretscreen._core import (
     _MAX_DETECT_LENGTH,
@@ -710,6 +710,27 @@ structurally parsed are redacted and reported on stderr; nothing unparsed
 reaches stdout verbatim."""
 
 
+class _VersionAction(argparse.Action):
+    """Print the version and exit, reading it only when asked.
+
+    argparse's own "version" action wants the string when the parser is built,
+    which would make every run pay for the metadata lookup.
+    """
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: object,
+        option_string: str | None = None,
+    ) -> None:
+        import secretscreen
+
+        # stdout, as argparse's own action does; parser.exit(message=) writes to stderr.
+        print(f"{parser.prog} {secretscreen.__version__}")
+        parser.exit(EXIT_OK)
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="secretscreen",
@@ -717,7 +738,7 @@ def _build_parser() -> argparse.ArgumentParser:
         epilog=_EPILOG,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    parser.add_argument("--version", action=_VersionAction, nargs=0, help="show program's version number and exit")
     parser.add_argument("files", nargs="*", metavar="FILE", help="files to redact; reads stdin when omitted or '-'")
     parser.add_argument("--audit", action="store_true", help="report findings without values; exit 1 if any are found")
     parser.add_argument("--format", choices=FORMATS, default="auto", help="input format (default: auto-detect)")
