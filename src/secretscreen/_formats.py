@@ -12,20 +12,49 @@ from __future__ import annotations
 import importlib.resources
 import re
 import tomllib
-import warnings
 from dataclasses import dataclass
+from functools import cache
 
 
 @dataclass(frozen=True, slots=True)
 class FormatRule:
-    """A compiled gitleaks detection rule."""
+    """A gitleaks detection rule. Its pattern is compiled the first time it is used.
+
+    Compiling all 221 patterns was the largest single cost of importing this
+    package, and one value rarely needs more than the few rules whose keywords
+    it contains.
+    """
 
     id: str
     description: str
-    regex: re.Pattern[str]
+    pattern: str
+    flags: int
     keywords: tuple[str, ...]
     entropy: float | None
     secret_group: int
+
+    @property
+    def regex(self) -> re.Pattern[str]:
+        """The compiled pattern. One that Python cannot compile matches nothing."""
+        return _compile(self.pattern, self.flags)
+
+
+# Matches nothing. Stands in for a pattern Python's re rejects, so one bad
+# vendored rule cannot raise out of a redaction call. tests/test_formats.py
+# asserts no rule resolves to this — a rule that silently never matches is a
+# detection gap, and the test is what keeps it from being silent.
+_NEVER = re.compile(r"(?!)")
+
+
+@cache
+def _compile(pattern: str, flags: int) -> re.Pattern[str]:
+    # No warnings.catch_warnings() here: it swaps process-wide filter state and
+    # is not thread-safe, which did not matter at import and does on a call
+    # path. No vendored pattern warns; tests/test_formats.py holds that.
+    try:
+        return re.compile(pattern, flags)
+    except re.error:
+        return _NEVER
 
 
 def _prepare_regex(pattern: str) -> tuple[str, int]:
@@ -55,7 +84,7 @@ def _prepare_regex(pattern: str) -> tuple[str, int]:
 
 
 def _load_rules() -> tuple[tuple[FormatRule, ...], frozenset[str]]:
-    """Load and compile gitleaks rules from vendored TOML.
+    """Load gitleaks rules from vendored TOML. Patterns are compiled on first use.
 
     Returns (rules, all_keywords) where all_keywords is the union of
     every keyword across all rules, used for cross-rule pre-filtering.
@@ -72,20 +101,14 @@ def _load_rules() -> tuple[tuple[FormatRule, ...], frozenset[str]]:
 
         regex_str, flags = _prepare_regex(regex_str)
 
-        try:
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore", FutureWarning)
-                compiled = re.compile(regex_str, flags)
-        except re.error:
-            continue  # skip genuinely malformed patterns
-
         keywords = tuple(entry.get("keywords", ()))
         all_kw.update(keywords)
         rules.append(
             FormatRule(
                 id=entry["id"],
                 description=entry.get("description", ""),
-                regex=compiled,
+                pattern=regex_str,
+                flags=flags,
                 keywords=keywords,
                 entropy=entry.get("entropy"),
                 secret_group=entry.get("secretGroup", 0),
@@ -95,7 +118,7 @@ def _load_rules() -> tuple[tuple[FormatRule, ...], frozenset[str]]:
     return tuple(rules), frozenset(all_kw)
 
 
-# Compiled once at import time.
+# Loaded once at import time; each pattern is compiled when first needed.
 RULES: tuple[FormatRule, ...]
 _ALL_KEYWORDS: frozenset[str]
 RULES, _ALL_KEYWORDS = _load_rules()

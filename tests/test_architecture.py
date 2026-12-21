@@ -316,6 +316,20 @@ class TestVersionSync:
 
         assert secretscreen.__version__ == version("secretscreen")
 
+    def test_source_tree_without_an_install_reports_a_dev_version(self, monkeypatch):
+        """No installed metadata must not make reading the version raise."""
+        import importlib.metadata
+
+        import secretscreen
+
+        def _not_installed(_name):
+            raise importlib.metadata.PackageNotFoundError
+
+        monkeypatch.delitem(vars(secretscreen), "__version__", raising=False)
+        monkeypatch.setattr(importlib.metadata, "version", _not_installed)
+
+        assert secretscreen.__version__ == "0.0.0+dev"
+
 
 class TestCLIEntryPoint:
     """The console script must point at something importable and callable."""
